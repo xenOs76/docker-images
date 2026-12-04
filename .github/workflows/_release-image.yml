@@ -83,7 +83,7 @@ jobs:
           fi
           echo "Verified signed annotated tag ${TAG} (${TAG_SHA}, reason=${REASON})."
 
-          git fetch origin main --depth=0
+          git fetch origin main
           COMMIT_SHA="$(git rev-parse "refs/tags/${TAG}^{commit}")"
           if ! git merge-base --is-ancestor "${COMMIT_SHA}" origin/main; then
             echo "::error::Tagged commit ${COMMIT_SHA} is not an ancestor of origin/main."
