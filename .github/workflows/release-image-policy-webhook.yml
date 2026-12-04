@@ -7,6 +7,7 @@ on:
       - "image-policy-webhook/v*.*.*"
 
 permissions:
+  actions: read
   contents: read
   packages: write
   security-events: write
@@ -20,4 +21,3 @@ jobs:
       description: Kubernetes ImagePolicyWebhook (imagepolicy.k8s.io/v1alpha1) admission backend
       run_go_checks: true
       go_version: "1.27.4"
-

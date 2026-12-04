@@ -37,6 +37,7 @@ jobs:
     name: CI (${{ inputs.image_name }})
     runs-on: ubuntu-latest
     permissions:
+      actions: read
       contents: read
       packages: read
       security-events: write
@@ -169,4 +170,3 @@ jobs:
         with:
           sarif_file: trivy-results-${{ inputs.image_name }}.sarif
           category: trivy-${{ inputs.image_name }}-ci
-
