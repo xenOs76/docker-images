@@ -1,0 +1,17 @@
+# Local build / scan / exercise staging outputs
+*.tar
+*.sarif
+*.spdx.json
+output/
+
+# TLS / local certs (never commit private keys)
+certs/
+*.key
+*.pem
+
+# Editor / OS / Direnv
+.direnv/
+.DS_Store
+.vscode/
+.idea/
+

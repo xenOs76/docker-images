@@ -1,0 +1,172 @@
+---
+name: Reusable Image CI
+
+on:
+  workflow_call:
+    inputs:
+      image_name:
+        description: Image directory and package name
+        required: true
+        type: string
+      description:
+        description: OCI org.opencontainers.image.description label
+        required: true
+        type: string
+      run_go_checks:
+        description: Run Go unit tests, golangci-lint, and govulncheck
+        required: false
+        type: boolean
+        default: true
+      go_version:
+        description: Go toolchain version
+        required: false
+        type: string
+        default: "1.27.4"
+      go_cache_dependency_path:
+        description: Optional path to go.sum for actions/setup-go caching
+        required: false
+        type: string
+        default: ""
+
+env:
+  TRIVY_VERSION: v0.76.2
+  GOPROXY: https://proxy.golang.org,direct
+
+jobs:
+  ci:
+    name: CI (${{ inputs.image_name }})
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+      security-events: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+
+      - name: Setup Go
+        if: ${{ inputs.run_go_checks }}
+        uses: actions/setup-go@4a3601121dd01d1626a1e23e37211e3254c1c06c # v6.4.0
+        with:
+          go-version: ${{ inputs.go_version }}
+          cache: ${{ inputs.go_cache_dependency_path != '' }}
+          cache-dependency-path: ${{ inputs.go_cache_dependency_path }}
+
+      - name: Unit tests
+        if: ${{ inputs.run_go_checks }}
+        working-directory: ${{ inputs.image_name }}
+        run: go test -race -count=1 ./...
+
+      - name: Run golangci-lint
+        if: ${{ inputs.run_go_checks }}
+        uses: golangci/golangci-lint-action@1e7e51e771db61008b38414a730f564565cf7c20 # v9.2.0
+        with:
+          working-directory: ${{ inputs.image_name }}
+          args: --config=../.golangci.yml
+
+      - name: Go vulnerability check
+        if: ${{ inputs.run_go_checks }}
+        working-directory: ${{ inputs.image_name }}
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@v1.3.0
+          govulncheck -show verbose ./...
+
+      - name: Lint Dockerfile with Hadolint
+        uses: hadolint/hadolint-action@54c9adbab1582c2ef04b2016b760714a4bfde3cf # v3.1.0
+        with:
+          dockerfile: ${{ inputs.image_name }}/Dockerfile
+          failure-threshold: error
+
+      - name: Scan Dockerfile with Trivy
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: "config"
+          scan-ref: "${{ inputs.image_name }}/Dockerfile"
+          format: "table"
+          exit-code: "1"
+          severity: "HIGH,CRITICAL"
+          version: ${{ env.TRIVY_VERSION }}
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Get build metadata
+        id: build_meta
+        run: |
+          echo "date=$(date -Iseconds)" >> "$GITHUB_OUTPUT"
+          echo "repo=$(echo "${GITHUB_REPOSITORY}" | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
+
+      - name: Docker metadata
+        id: meta
+        uses: docker/metadata-action@80c7e94dd9b9319bd5eb7a0e0fe9291e23a2a2e9 # v6.1.0
+        with:
+          images: ghcr.io/${{ steps.build_meta.outputs.repo }}/${{ inputs.image_name }}
+          tags: |
+            type=sha,prefix=
+
+      - name: Build multi-arch (push=false)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ${{ inputs.image_name }}
+          file: ${{ inputs.image_name }}/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: false
+          tags: ${{ steps.meta.outputs.tags }}
+          build-args: |
+            GO_VERSION=${{ inputs.go_version }}
+            GOPROXY=${{ env.GOPROXY }}
+            LABEL_SOURCE=https://github.com/${{ github.repository }}
+            LABEL_DESCRIPTION=${{ inputs.description }}
+            LABEL_CREATED=${{ steps.build_meta.outputs.date }}
+            LABEL_REVISION=${{ github.sha }}
+          cache-from: type=gha,scope=${{ inputs.image_name }}
+          cache-to: type=gha,mode=max,scope=${{ inputs.image_name }}
+
+      - name: Export Docker image for Trivy scan
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ${{ inputs.image_name }}
+          file: ${{ inputs.image_name }}/Dockerfile
+          platforms: linux/${{ runner.arch == 'ARM64' && 'arm64' || 'amd64' }}
+          outputs: type=docker,dest=/tmp/${{ inputs.image_name }}.tar
+          tags: ${{ steps.meta.outputs.tags }}
+          build-args: |
+            GO_VERSION=${{ inputs.go_version }}
+            GOPROXY=${{ env.GOPROXY }}
+            LABEL_SOURCE=https://github.com/${{ github.repository }}
+            LABEL_DESCRIPTION=${{ inputs.description }}
+            LABEL_CREATED=${{ steps.build_meta.outputs.date }}
+            LABEL_REVISION=${{ github.sha }}
+          cache-from: type=gha,scope=${{ inputs.image_name }}
+
+      - name: Scan image with Trivy
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: "image"
+          input: "/tmp/${{ inputs.image_name }}.tar"
+          format: "table"
+          exit-code: "1"
+          severity: "HIGH,CRITICAL"
+          version: ${{ env.TRIVY_VERSION }}
+
+      - name: Generate Trivy SARIF report
+        if: always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: "image"
+          input: "/tmp/${{ inputs.image_name }}.tar"
+          format: "sarif"
+          output: "trivy-results-${{ inputs.image_name }}.sarif"
+          version: ${{ env.TRIVY_VERSION }}
+
+      - name: Upload Trivy SARIF to GitHub Security tab
+        if: always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        uses: github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
+        with:
+          sarif_file: trivy-results-${{ inputs.image_name }}.sarif
+          category: trivy-${{ inputs.image_name }}-ci
+

@@ -1,0 +1,8 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: validating-webhook
+  labels:
+    app.kubernetes.io/name: validating-webhook
+    admission.os76.xyz/ignore: "true"
+

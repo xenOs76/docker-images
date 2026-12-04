@@ -1,0 +1,33 @@
+---
+name: CI image-policy-webhook
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "image-policy-webhook/**"
+      - ".golangci.yml"
+      - ".github/workflows/_ci-image.yml"
+      - ".github/workflows/ci-image-policy-webhook.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "image-policy-webhook/**"
+      - ".golangci.yml"
+      - ".github/workflows/_ci-image.yml"
+      - ".github/workflows/ci-image-policy-webhook.yml"
+
+permissions:
+  contents: read
+  packages: read
+  security-events: write
+
+jobs:
+  ci:
+    uses: ./.github/workflows/_ci-image.yml
+    with:
+      image_name: image-policy-webhook
+      description: Kubernetes ImagePolicyWebhook (imagepolicy.k8s.io/v1alpha1) admission backend
+      run_go_checks: true
+      go_version: "1.27.4"
+

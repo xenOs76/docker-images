@@ -1,0 +1,366 @@
+---
+name: Reusable Image Release (Signed Tag + Cosign)
+
+on:
+  workflow_call:
+    inputs:
+      image_name:
+        description: Image directory and package name
+        required: true
+        type: string
+      description:
+        description: OCI org.opencontainers.image.description label
+        required: true
+        type: string
+      run_go_checks:
+        description: Run Go unit tests, golangci-lint, and govulncheck
+        required: false
+        type: boolean
+        default: true
+      go_version:
+        description: Go toolchain version
+        required: false
+        type: string
+        default: "1.27.4"
+      go_cache_dependency_path:
+        description: Optional path to go.sum for actions/setup-go caching
+        required: false
+        type: string
+        default: ""
+
+env:
+  TRIVY_VERSION: v0.76.2
+  GOPROXY: https://proxy.golang.org,direct
+
+jobs:
+  verify-tag:
+    name: Verify Signed Tag (${{ inputs.image_name }})
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      is_prerelease: ${{ steps.check.outputs.is_prerelease }}
+
+    steps:
+      - name: Checkout full history and tags
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Verify annotated signed tag on main
+        id: check
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          IMAGE_NAME: ${{ inputs.image_name }}
+        run: |
+          set -euo pipefail
+
+          if [ "${GITHUB_REF_TYPE}" != "tag" ]; then
+            echo "::error::Release workflow must be triggered by a Git tag push (got ref_type=${GITHUB_REF_TYPE})."
+            exit 1
+          fi
+
+          TAG="${GITHUB_REF_NAME}"
+          TAG_RE="^${IMAGE_NAME}/v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$"
+          if [[ ! "${TAG}" =~ ${TAG_RE} ]]; then
+            echo "::error::Tag '${TAG}' does not match required pattern '${TAG_RE}'."
+            exit 1
+          fi
+
+          OBJ_TYPE="$(git cat-file -t "refs/tags/${TAG}")"
+          if [ "${OBJ_TYPE}" != "tag" ]; then
+            echo "::error::Tag '${TAG}' is a lightweight tag (object type '${OBJ_TYPE}'). Signed annotated tags (git tag -s) are required."
+            exit 1
+          fi
+
+          TAG_SHA="$(git rev-parse "refs/tags/${TAG}")"
+          VERIFIED="$(gh api "repos/${GITHUB_REPOSITORY}/git/tags/${TAG_SHA}" --jq '.verification.verified')"
+          REASON="$(gh api "repos/${GITHUB_REPOSITORY}/git/tags/${TAG_SHA}" --jq '.verification.reason')"
+          if [ "${VERIFIED}" != "true" ]; then
+            echo "::error::Tag '${TAG}' (${TAG_SHA}) does not have a verified cryptographic signature (verified=${VERIFIED}, reason=${REASON})."
+            exit 1
+          fi
+          echo "Verified signed annotated tag ${TAG} (${TAG_SHA}, reason=${REASON})."
+
+          git fetch origin main --depth=0
+          COMMIT_SHA="$(git rev-parse "refs/tags/${TAG}^{commit}")"
+          if ! git merge-base --is-ancestor "${COMMIT_SHA}" origin/main; then
+            echo "::error::Tagged commit ${COMMIT_SHA} is not an ancestor of origin/main."
+            exit 1
+          fi
+          echo "Confirmed commit ${COMMIT_SHA} is reachable from origin/main."
+
+          VERSION="${TAG#"${IMAGE_NAME}/v"}"
+          if [[ "${VERSION}" == *-* ]]; then
+            echo "is_prerelease=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "is_prerelease=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  build-and-push:
+    name: Build, Scan, Push & Sign (${{ inputs.image_name }})
+    needs: verify-tag
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      security-events: write
+      id-token: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+
+      - name: Setup Go
+        if: ${{ inputs.run_go_checks }}
+        uses: actions/setup-go@4a3601121dd01d1626a1e23e37211e3254c1c06c # v6.4.0
+        with:
+          go-version: ${{ inputs.go_version }}
+          cache: ${{ inputs.go_cache_dependency_path != '' }}
+          cache-dependency-path: ${{ inputs.go_cache_dependency_path }}
+
+      - name: Unit tests
+        if: ${{ inputs.run_go_checks }}
+        working-directory: ${{ inputs.image_name }}
+        run: go test -race -count=1 ./...
+
+      - name: Run golangci-lint
+        if: ${{ inputs.run_go_checks }}
+        uses: golangci/golangci-lint-action@1e7e51e771db61008b38414a730f564565cf7c20 # v9.2.0
+        with:
+          working-directory: ${{ inputs.image_name }}
+          args: --config=../.golangci.yml
+
+      - name: Go vulnerability check
+        if: ${{ inputs.run_go_checks }}
+        working-directory: ${{ inputs.image_name }}
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@v1.3.0
+          govulncheck -show verbose ./...
+
+      - name: Lint Dockerfile with Hadolint
+        uses: hadolint/hadolint-action@54c9adbab1582c2ef04b2016b760714a4bfde3cf # v3.1.0
+        with:
+          dockerfile: ${{ inputs.image_name }}/Dockerfile
+          failure-threshold: error
+
+      - name: Scan Dockerfile with Trivy
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: "config"
+          scan-ref: "${{ inputs.image_name }}/Dockerfile"
+          format: "table"
+          exit-code: "1"
+          severity: "HIGH,CRITICAL"
+          version: ${{ env.TRIVY_VERSION }}
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Login to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Resolve image repository and timestamp
+        id: build_meta
+        run: |
+          REPO_LOWER="$(echo "${GITHUB_REPOSITORY}" | tr '[:upper:]' '[:lower:]')"
+          echo "date=$(date -Iseconds)" >> "$GITHUB_OUTPUT"
+          echo "image=ghcr.io/${REPO_LOWER}/${{ inputs.image_name }}" >> "$GITHUB_OUTPUT"
+
+      - name: Docker metadata
+        id: meta
+        uses: docker/metadata-action@80c7e94dd9b9319bd5eb7a0e0fe9291e23a2a2e9 # v6.1.0
+        with:
+          images: ${{ steps.build_meta.outputs.image }}
+          tags: |
+            type=sha,prefix=
+            type=sha,format=long
+            type=match,pattern=^${{ inputs.image_name }}/(v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$,group=1
+            type=match,pattern=^${{ inputs.image_name }}/v(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$,group=1
+            type=match,pattern=^${{ inputs.image_name }}/v(\d+\.\d+)\.\d+$,group=1
+            type=raw,value=latest,enable=${{ needs.verify-tag.outputs.is_prerelease == 'false' }}
+
+      - name: Build and Push
+        id: build-and-push
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ${{ inputs.image_name }}
+          file: ${{ inputs.image_name }}/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          no-cache: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            GO_VERSION=${{ inputs.go_version }}
+            GOPROXY=${{ env.GOPROXY }}
+            LABEL_SOURCE=https://github.com/${{ github.repository }}
+            LABEL_DESCRIPTION=${{ inputs.description }}
+            LABEL_CREATED=${{ steps.build_meta.outputs.date }}
+            LABEL_REVISION=${{ github.sha }}
+          cache-from: type=gha,scope=${{ inputs.image_name }}
+          cache-to: type=gha,mode=max,scope=${{ inputs.image_name }}
+
+      - name: Resolve platform image digests
+        id: digests
+        run: |
+          IMAGE="${{ steps.build_meta.outputs.image }}"
+          INDEX_DIGEST="${{ steps.build-and-push.outputs.digest }}"
+          MANIFEST_JSON=$(docker buildx imagetools inspect "${IMAGE}@${INDEX_DIGEST}" --raw)
+          AMD64_DIGEST=$(echo "${MANIFEST_JSON}" | jq -r '.manifests[] | select(.platform.os=="linux" and .platform.architecture=="amd64") | .digest')
+          ARM64_DIGEST=$(echo "${MANIFEST_JSON}" | jq -r '.manifests[] | select(.platform.os=="linux" and .platform.architecture=="arm64") | .digest')
+          if [ -z "${AMD64_DIGEST}" ] || [ -z "${ARM64_DIGEST}" ]; then
+            echo "Failed to resolve amd64/arm64 digests from index ${INDEX_DIGEST}" >&2
+            exit 1
+          fi
+          echo "amd64=${AMD64_DIGEST}" >> "$GITHUB_OUTPUT"
+          echo "arm64=${ARM64_DIGEST}" >> "$GITHUB_OUTPUT"
+
+      - name: Run Trivy vulnerability scanner (linux/amd64)
+        env:
+          TRIVY_USERNAME: ${{ github.actor }}
+          TRIVY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: "image"
+          image-ref: "${{ steps.build_meta.outputs.image }}@${{ steps.digests.outputs.amd64 }}"
+          format: "table"
+          exit-code: "1"
+          severity: "HIGH,CRITICAL"
+          version: ${{ env.TRIVY_VERSION }}
+
+      - name: Run Trivy vulnerability scanner (linux/arm64)
+        env:
+          TRIVY_USERNAME: ${{ github.actor }}
+          TRIVY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: "image"
+          image-ref: "${{ steps.build_meta.outputs.image }}@${{ steps.digests.outputs.arm64 }}"
+          format: "table"
+          exit-code: "1"
+          severity: "HIGH,CRITICAL"
+          version: ${{ env.TRIVY_VERSION }}
+
+      - name: Generate Trivy SARIF report (linux/amd64)
+        if: always()
+        env:
+          TRIVY_USERNAME: ${{ github.actor }}
+          TRIVY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: "image"
+          image-ref: "${{ steps.build_meta.outputs.image }}@${{ steps.digests.outputs.amd64 }}"
+          format: "sarif"
+          output: "trivy-results-${{ inputs.image_name }}-amd64.sarif"
+          version: ${{ env.TRIVY_VERSION }}
+
+      - name: Generate Trivy SARIF report (linux/arm64)
+        if: always()
+        env:
+          TRIVY_USERNAME: ${{ github.actor }}
+          TRIVY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: "image"
+          image-ref: "${{ steps.build_meta.outputs.image }}@${{ steps.digests.outputs.arm64 }}"
+          format: "sarif"
+          output: "trivy-results-${{ inputs.image_name }}-arm64.sarif"
+          version: ${{ env.TRIVY_VERSION }}
+
+      - name: Upload Trivy SARIF (linux/amd64) to GitHub Security tab
+        uses: github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
+        if: always()
+        with:
+          sarif_file: trivy-results-${{ inputs.image_name }}-amd64.sarif
+          category: trivy-${{ inputs.image_name }}-amd64
+
+      - name: Upload Trivy SARIF (linux/arm64) to GitHub Security tab
+        uses: github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
+        if: always()
+        with:
+          sarif_file: trivy-results-${{ inputs.image_name }}-arm64.sarif
+          category: trivy-${{ inputs.image_name }}-arm64
+
+      - name: Generate SBOM (linux/amd64, SPDX JSON)
+        env:
+          TRIVY_USERNAME: ${{ github.actor }}
+          TRIVY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: "image"
+          image-ref: "${{ steps.build_meta.outputs.image }}@${{ steps.digests.outputs.amd64 }}"
+          format: "spdx-json"
+          output: "sbom-${{ inputs.image_name }}-amd64.spdx.json"
+          version: ${{ env.TRIVY_VERSION }}
+
+      - name: Generate SBOM (linux/arm64, SPDX JSON)
+        env:
+          TRIVY_USERNAME: ${{ github.actor }}
+          TRIVY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: "image"
+          image-ref: "${{ steps.build_meta.outputs.image }}@${{ steps.digests.outputs.arm64 }}"
+          format: "spdx-json"
+          output: "sbom-${{ inputs.image_name }}-arm64.spdx.json"
+          version: ${{ env.TRIVY_VERSION }}
+
+      - name: Install Cosign
+        uses: sigstore/cosign-installer@398d4b0eeef1380460a10c8013a76f728fb906ac # v3.9.1
+
+      - name: Sign image index and platform manifests with Cosign (Keyless OIDC)
+        run: |
+          IMAGE="${{ steps.build_meta.outputs.image }}"
+          cosign sign --yes \
+            "${IMAGE}@${{ steps.build-and-push.outputs.digest }}" \
+            "${IMAGE}@${{ steps.digests.outputs.amd64 }}" \
+            "${IMAGE}@${{ steps.digests.outputs.arm64 }}"
+
+      - name: Attest per-platform SBOMs with Cosign (Keyless OIDC)
+        run: |
+          IMAGE="${{ steps.build_meta.outputs.image }}"
+          cosign attest --yes \
+            --type spdxjson \
+            --predicate "sbom-${{ inputs.image_name }}-amd64.spdx.json" \
+            "${IMAGE}@${{ steps.digests.outputs.amd64 }}"
+          cosign attest --yes \
+            --type spdxjson \
+            --predicate "sbom-${{ inputs.image_name }}-arm64.spdx.json" \
+            "${IMAGE}@${{ steps.digests.outputs.arm64 }}"
+
+      - name: Verify image signatures and SBOM attestations
+        run: |
+          IMAGE="${{ steps.build_meta.outputs.image }}"
+          OIDC_IDENTITY_RE="^https://github\.com/${{ github.repository }}/\.github/workflows/_release-image\.yml@refs/tags/${{ inputs.image_name }}/v.*$"
+          OIDC_ISSUER="https://token.actions.githubusercontent.com"
+          for DIGEST in "${{ steps.build-and-push.outputs.digest }}" "${{ steps.digests.outputs.amd64 }}" "${{ steps.digests.outputs.arm64 }}"; do
+            cosign verify \
+              --certificate-identity-regexp "${OIDC_IDENTITY_RE}" \
+              --certificate-oidc-issuer "${OIDC_ISSUER}" \
+              "${IMAGE}@${DIGEST}"
+          done
+          for DIGEST in "${{ steps.digests.outputs.amd64 }}" "${{ steps.digests.outputs.arm64 }}"; do
+            cosign verify-attestation \
+              --type spdxjson \
+              --certificate-identity-regexp "${OIDC_IDENTITY_RE}" \
+              --certificate-oidc-issuer "${OIDC_ISSUER}" \
+              "${IMAGE}@${DIGEST}" > /dev/null
+          done
+
+      - name: Re-tag latest after Cosign push
+        if: contains(steps.meta.outputs.tags, ':latest')
+        run: |
+          IMAGE="${{ steps.build_meta.outputs.image }}"
+          docker buildx imagetools create \
+            --prefer-index=false \
+            --tag "${IMAGE}:latest" \
+            "${IMAGE}@${{ steps.build-and-push.outputs.digest }}"

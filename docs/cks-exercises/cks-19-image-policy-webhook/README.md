@@ -1,0 +1,73 @@
+---
+type: CKS Exercise
+title: "CKS-19: Immutable Image Digests, Cosign Verification & ImagePolicyWebhook"
+description: Pin container images to immutable @sha256 digests, verify images with Cosign, and configure a fail-closed ImagePolicyWebhook admission controller on kube-apiserver.
+resource: ghcr.io/xenos76/docker-images/image-policy-webhook
+tags: [cks, supply-chain, image-policy-webhook, cosign, admission-control]
+status: stable
+generated: { by: antigravity/gemini-4, at: 2026-12-04T23:20:00Z }
+sources:
+  - id: k8s-image-policy-webhook
+    resource: https://kubernetes.io/docs/reference/access-authn-authz/admission-controllers/#imagepolicywebhook
+    title: Kubernetes Admission Controllers — ImagePolicyWebhook
+  - id: sigstore-cosign-verify
+    resource: https://docs.sigstore.dev/cosign/verifying/verify/
+    title: Sigstore Cosign Verification Documentation
+  - id: k8s-homelab-ansible
+    resource: https://github.com/xenOs76/ansible/tree/main/k8s-homelab
+    title: xenOs76 Kubernetes Homelab Ansible Playbook
+---
+
+# CKS-19: Immutable Image Digests, Cosign Verification & `ImagePolicyWebhook`
+
+## Purpose & Lab Environment
+
+This exercise practices supply-chain hardening for the **CKS (Certified Kubernetes Security Specialist)** exam using the `ghcr.io/xenos76/docker-images/image-policy-webhook` backend image. It can be run on any `kubeadm` cluster (for example, provisioned with the [k8s-homelab Ansible playbook](https://github.com/xenOs76/ansible/tree/main/k8s-homelab)[^k8s-homelab-ansible]).
+
+## Permitted Documentation
+
+- [ImagePolicyWebhook (kubernetes.io)](https://kubernetes.io/docs/reference/access-authn-authz/admission-controllers/#imagepolicywebhook)[^k8s-image-policy-webhook]
+- [Sigstore Cosign](https://docs.sigstore.dev/cosign/verifying/verify/)[^sigstore-cosign-verify]
+
+## Scenario Context
+
+Run `./setup-challenge.sh` before starting.
+
+1. Staged admission configuration files are created in `./output/admission/` (`kube-apiserver.yaml` and an initially insecure `defaultAllow: true` `admission-config.yaml`).
+2. Namespace `cks-supply` runs Deployment `digest-app` using a mutable image tag (`nginx:1.31.9-alpine-perl`).
+
+## Exercise Requirements
+
+1. **Pin `digest-app` to an immutable digest:** Update Deployment `digest-app` in namespace `cks-supply` so its container image is pinned with `@sha256:<64-hex>` (resolved from the registry or live pulled image).
+2. **Harden `AdmissionConfiguration` to fail-closed:** Update `./output/admission/admission-config.yaml` (`apiVersion: apiserver.config.k8s.io/v1`, `kind: AdmissionConfiguration`, plugin `ImagePolicyWebhook`) so that:
+   - `defaultAllow: false`
+   - `allowTTL: 50`
+   - `denyTTL: 50`
+   - `kubeConfigFile: /etc/kubernetes/admission/webhook-kubeconfig.yaml`
+3. **Enable `ImagePolicyWebhook` on `kube-apiserver`:** Update `./output/admission/kube-apiserver.yaml` to:
+   - Append `ImagePolicyWebhook` to `--enable-admission-plugins` (preserving `NodeRestriction`).
+   - Add `--admission-control-config-file=/etc/kubernetes/admission/admission-config.yaml`.
+4. **Document Cosign verification:** Write the `cosign verify` command (using `--key cosign.pub` or keyless `--certificate-identity-regexp` + `--certificate-oidc-issuer`) into `./output/cosign-verify.txt`.[^sigstore-cosign-verify]
+
+## Verification & Lifecycle
+
+From `docs/cks-exercises/cks-19-image-policy-webhook/`:
+
+```bash
+./setup-challenge.sh
+./hint.sh 1
+./verify-challenge.sh
+./reset-challenge.sh
+```
+
+## Exam Tips & Pitfalls
+
+- **Always back up `/etc/kubernetes/manifests/kube-apiserver.yaml` outside `/etc/kubernetes/manifests/`** (e.g., `/root/kube-apiserver.yaml.bak`) before editing on a live control plane; leaving a backup inside the manifests directory causes kubelet to attempt starting a second API server static Pod.
+- **Wrap `imagePolicy:` inside `AdmissionConfiguration`:** Do not place bare `imagePolicy:` keys at the root of `admission-config.yaml`.[^k8s-image-policy-webhook]
+- **Mount `/etc/kubernetes/admission` in `kube-apiserver.yaml`:** On a live cluster, passing `--admission-control-config-file` without a matching `hostPath` volume and `volumeMount` prevents `kube-apiserver` from starting.
+- **Bootstrap deadlock prevention:** Running `image-policy-webhook` as a control-plane static Pod (`hostNetwork: true`) ensures `kube-apiserver` with `defaultAllow: false` can still reach the webhook even during control-plane restarts.
+- **Compare with dynamic webhooks:** See [CKS-31: Dynamic `ValidatingWebhookConfiguration`](../cks-31-validating-webhook/README.md) for an admission webhook that requires no `kube-apiserver` static Pod edits.
+
+[^k8s-image-policy-webhook]: Kubernetes Admission Controllers — ImagePolicyWebhook
+[^sigstore-cosign-verify]: Sigstore Cosign Verification Documentation
+[^k8s-homelab-ansible]: xenOs76 Kubernetes Homelab Ansible Playbook

@@ -1,0 +1,13 @@
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: validating-webhook
+  namespace: validating-webhook
+  labels:
+    app.kubernetes.io/name: validating-webhook
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: validating-webhook
+

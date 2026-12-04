@@ -1,0 +1,23 @@
+---
+name: Release image-policy-webhook
+
+on:
+  push:
+    tags:
+      - "image-policy-webhook/v*.*.*"
+
+permissions:
+  contents: read
+  packages: write
+  security-events: write
+  id-token: write
+
+jobs:
+  release:
+    uses: ./.github/workflows/_release-image.yml
+    with:
+      image_name: image-policy-webhook
+      description: Kubernetes ImagePolicyWebhook (imagepolicy.k8s.io/v1alpha1) admission backend
+      run_go_checks: true
+      go_version: "1.27.4"
+

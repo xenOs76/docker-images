@@ -1,0 +1,31 @@
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: validating-webhook-selfsigned
+  namespace: validating-webhook
+spec:
+  selfSigned: {}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: validating-webhook-tls
+  namespace: validating-webhook
+spec:
+  secretName: validating-webhook-tls
+  duration: 2160h # 90d
+  renewBefore: 360h # 15d
+  commonName: validating-webhook.validating-webhook.svc
+  dnsNames:
+    - validating-webhook
+    - validating-webhook.validating-webhook
+    - validating-webhook.validating-webhook.svc
+    - validating-webhook.validating-webhook.svc.cluster.local
+  usages:
+    - digital signature
+    - key encipherment
+    - server auth
+  issuerRef:
+    name: validating-webhook-selfsigned
+    kind: Issuer
+

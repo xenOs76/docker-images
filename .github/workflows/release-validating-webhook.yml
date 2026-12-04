@@ -1,0 +1,24 @@
+---
+name: Release validating-webhook
+
+on:
+  push:
+    tags:
+      - "validating-webhook/v*.*.*"
+
+permissions:
+  contents: read
+  packages: write
+  security-events: write
+  id-token: write
+
+jobs:
+  release:
+    uses: ./.github/workflows/_release-image.yml
+    with:
+      image_name: validating-webhook
+      description: Kubernetes ValidatingWebhookConfiguration admission service
+      run_go_checks: true
+      go_version: "1.27.4"
+      go_cache_dependency_path: validating-webhook/go.sum
+

@@ -1,0 +1,8 @@
+---
+# https://github.com/DavidAnson/markdownlint/blob/main/doc/Rules.md
+default: true
+MD024:
+  siblings_only: true # allow repeated headings across sections
+MD025:
+  front_matter_title: "" # allow OKF YAML frontmatter title alongside body H1
+MD013: false # allow long lines in tables, commands, and URLs

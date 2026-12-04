@@ -1,0 +1,47 @@
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingWebhookConfiguration
+metadata:
+  name: validating-webhook.os76.xyz
+  labels:
+    app.kubernetes.io/name: validating-webhook
+webhooks:
+  - name: pods.validating-webhook.os76.xyz
+    admissionReviewVersions:
+      - v1
+    sideEffects: None
+    timeoutSeconds: 5
+    # Start with Ignore during initial rollout; switch to Fail once verified in-cluster.
+    failurePolicy: Ignore
+    matchPolicy: Equivalent
+    namespaceSelector:
+      matchExpressions:
+        - key: kubernetes.io/metadata.name
+          operator: NotIn
+          values:
+            - kube-system
+            - validating-webhook
+        - key: admission.os76.xyz/ignore
+          operator: NotIn
+          values:
+            - "true"
+    rules:
+      - apiGroups:
+          - ""
+        apiVersions:
+          - v1
+        operations:
+          - CREATE
+          - UPDATE
+        resources:
+          - pods
+        scope: Namespaced
+    clientConfig:
+      service:
+        namespace: validating-webhook
+        name: validating-webhook
+        path: /validate
+        port: 443
+      # Populated either by deploy/scripts/gen-certs.sh or by cert-manager.io/inject-ca-from
+      # when using deploy/kustomize/overlays/cert-manager.
+      caBundle: ""
+
