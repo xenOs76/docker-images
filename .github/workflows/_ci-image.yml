@@ -165,7 +165,7 @@ jobs:
           version: ${{ env.TRIVY_VERSION }}
 
       - name: Upload Trivy SARIF to GitHub Security tab
-        if: always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        if: always() && github.event.repository.visibility == 'public' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
         uses: github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
         with:
           sarif_file: trivy-results-${{ inputs.image_name }}.sarif

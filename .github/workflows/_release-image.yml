@@ -279,14 +279,14 @@ jobs:
 
       - name: Upload Trivy SARIF (linux/amd64) to GitHub Security tab
         uses: github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
-        if: always()
+        if: always() && github.event.repository.visibility == 'public'
         with:
           sarif_file: trivy-results-${{ inputs.image_name }}-amd64.sarif
           category: trivy-${{ inputs.image_name }}-amd64
 
       - name: Upload Trivy SARIF (linux/arm64) to GitHub Security tab
         uses: github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
-        if: always()
+        if: always() && github.event.repository.visibility == 'public'
         with:
           sarif_file: trivy-results-${{ inputs.image_name }}-arm64.sarif
           category: trivy-${{ inputs.image_name }}-arm64
