@@ -31,10 +31,11 @@ This exercise practices supply-chain hardening for the **CKS (Certified Kubernet
 
 ## Scenario Context
 
-Run `./setup-challenge.sh` before starting.
+Run `./setup-challenge.sh` on the control-plane node before starting (uses `sudo` if not run as `root`; override `WEBHOOK_IMAGE` to use a pinned tag or local mirror instead of the default `ghcr.io/xenos76/docker-images/image-policy-webhook:latest`).
 
-1. Staged admission configuration files are created in `./output/admission/` (`kube-apiserver.yaml` and an initially insecure `defaultAllow: true` `admission-config.yaml`).
-2. Namespace `cks-supply` runs Deployment `digest-app` using a mutable image tag (`nginx:1.31.9-alpine-perl`).
+1. The `image-policy-webhook` control-plane static Pod is installed at `/etc/kubernetes/manifests/image-policy-webhook.yaml` (listening on `127.0.0.1:8444` with mTLS and `127.0.0.1:8081` for health probes). If mTLS certificates in `/etc/kubernetes/admission/certs` or `/etc/kubernetes/admission/webhook-kubeconfig.yaml` are not already present, `./setup-challenge.sh` generates them automatically and waits for the static Pod in `kube-system` to become `Ready`.
+2. Staged admission configuration files are created in `./output/admission/` (`kube-apiserver.yaml`, an initially insecure `defaultAllow: true` `admission-config.yaml`, and a reference copy of `image-policy-webhook.yaml`).
+3. Namespace `cks-supply` runs Deployment `digest-app` using a mutable image tag (`nginx:1.31.9-alpine-perl`).
 
 ## Exercise Requirements
 
