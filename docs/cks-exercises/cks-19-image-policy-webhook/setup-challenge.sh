@@ -50,7 +50,7 @@ spec:
         - -require-digest=true
         - -disallow-latest-tag=true
         - -exempt-namespaces=kube-system
-        - -audit-only=true
+        - -audit-only=false
       livenessProbe:
         httpGet:
           host: 127.0.0.1

@@ -23,11 +23,12 @@ else
 fi
 
 if [[ -f "${OUT}/admission/kube-apiserver.yaml" ]] && \
+   grep -qE -- "--enable-admission-plugins=.*NodeRestriction" "${OUT}/admission/kube-apiserver.yaml" && \
    grep -qE -- "--enable-admission-plugins=.*ImagePolicyWebhook" "${OUT}/admission/kube-apiserver.yaml" && \
    grep -q -- "--admission-control-config-file=/etc/kubernetes/admission/admission-config.yaml" "${OUT}/admission/kube-apiserver.yaml"; then
-  pass "kube-apiserver.yaml enables ImagePolicyWebhook and admission-control-config-file"
+  pass "kube-apiserver.yaml enables ImagePolicyWebhook (preserving NodeRestriction) and sets --admission-control-config-file"
 else
-  fail "kube-apiserver.yaml missing ImagePolicyWebhook or --admission-control-config-file"
+  fail "kube-apiserver.yaml missing ImagePolicyWebhook, NodeRestriction, or --admission-control-config-file"
 fi
 
 if [[ -s "${OUT}/cosign-verify.txt" ]] && grep -q "cosign verify" "${OUT}/cosign-verify.txt" && \
