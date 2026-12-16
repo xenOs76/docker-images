@@ -21,7 +21,7 @@ on:
         description: Go toolchain version
         required: false
         type: string
-        default: "1.27.4"
+        default: "1.27.5"
       go_cache_dependency_path:
         description: Optional path to go.sum for actions/setup-go caching
         required: false

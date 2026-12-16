@@ -2,6 +2,30 @@
 
 All notable changes to `xenOs76/docker-images` are documented in this file.
 
+## image-policy-webhook/v0.1.1 (2026-12-16)
+
+### Security
+
+- Upgrade Go builder toolchain to `1.27.5` (`CVE-2026-97044`, `CVE-2026-97047`, `CVE-2026-97048`, `CVE-2026-97049`, `CVE-2026-97050`, `CVE-2026-97053`)
+- Upgrade distroless runtime base image from `gcr.io/distroless/static-debian12:nonroot` to `gcr.io/distroless/static-debian13:nonroot` (resolving Debian 12 `ca-certificates` and `tzdata` advisories)
+
+### Chore
+
+- Add `trivy.yaml` and `.trivyignore.yaml` documenting justified `DS-0026` suppression for distroless Kubernetes images
+
+## validating-webhook/v0.1.1 (2026-12-16)
+
+### Security
+
+- Upgrade Go toolchain and `go.mod` to `1.27.5` (`CVE-2026-97044`, `CVE-2026-97047`, `CVE-2026-97048`, `CVE-2026-97049`, `CVE-2026-97050`, `CVE-2026-97053`)
+- Upgrade `golang.org/x/net` (`v0.63.0` -> `v0.64.0`, resolving `CVE-2026-97044` and `CVE-2026-97047`)
+- Upgrade distroless runtime base image from `gcr.io/distroless/static-debian12:nonroot` to `gcr.io/distroless/static-debian13:nonroot` (resolving Debian 12 `ca-certificates` and `tzdata` advisories)
+
+### Chore
+
+- Pin kustomize base image tag (`v0.1.1`, resolving Trivy `KSV-0013`) and add `trivy.yaml` / `.trivyignore.yaml` for `DS-0026` and `KSV-0125`
+- Remove hardcoded Go version from `validating-webhook/Dockerfile` header comment
+
 ## image-policy-webhook/v0.1.0 (2026-12-05)
 
 ### Feat

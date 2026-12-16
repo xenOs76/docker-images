@@ -20,5 +20,5 @@ jobs:
       image_name: validating-webhook
       description: Kubernetes ValidatingWebhookConfiguration admission service
       run_go_checks: true
-      go_version: "1.27.4"
+      go_version: "1.27.5"
       go_cache_dependency_path: validating-webhook/go.sum

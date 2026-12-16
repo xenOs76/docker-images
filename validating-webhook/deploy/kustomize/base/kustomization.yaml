@@ -15,5 +15,5 @@ images:
   - name: ghcr.io/xenos76/docker-images/validating-webhook
     newName: ghcr.io/xenos76/docker-images/validating-webhook
     # Pin to a git SHA or release tag before deploying to production.
-    newTag: latest
+    newTag: v0.1.1
 
