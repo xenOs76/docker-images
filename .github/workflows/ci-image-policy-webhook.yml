@@ -30,4 +30,4 @@ jobs:
       image_name: image-policy-webhook
       description: Kubernetes ImagePolicyWebhook (imagepolicy.k8s.io/v1alpha1) admission backend
       run_go_checks: true
-      go_version: "1.27.4"
+      go_version: "1.27.5"

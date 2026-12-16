@@ -1,5 +1,5 @@
 REGISTRY ?= ghcr.io/xenos76/docker-images
-GO_VERSION ?= 1.27.4
+GO_VERSION ?= 1.27.5
 # Not named GOPROXY: that collides with the Go toolchain env var in many shells.
 GO_MODULE_PROXY ?= https://proxy.golang.org,direct
 

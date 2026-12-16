@@ -1,0 +1,10 @@
+misconfigurations:
+  - id: KSV-0125
+    paths:
+      - validating-webhook/deploy/kustomize/base/deployment.yaml
+    statement: ghcr.io/xenos76/docker-images is the official published container registry for this repository.
+  - id: DS-0026
+    paths:
+      - image-policy-webhook/Dockerfile
+      - validating-webhook/Dockerfile
+    statement: Distroless Kubernetes images use livenessProbe/readinessProbe (no shell in distroless); Docker HEALTHCHECK is ignored by containerd/Kubernetes.

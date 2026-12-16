@@ -5,7 +5,7 @@
 # Build:
 #   make build-image-policy-webhook
 #
-ARG GO_VERSION=1.27.4
+ARG GO_VERSION=1.27.5
 
 FROM --platform=$BUILDPLATFORM golang:${GO_VERSION}-alpine AS build
 
@@ -23,7 +23,7 @@ COPY internal/ internal/
 RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} \
     go build -trimpath -ldflags="-s -w" -o /out/image-policy-webhook ./cmd/image-policy-webhook
 
-FROM gcr.io/distroless/static-debian12:nonroot
+FROM gcr.io/distroless/static-debian13:nonroot
 
 ARG LABEL_CREATED
 ARG LABEL_DESCRIPTION

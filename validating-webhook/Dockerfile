@@ -1,11 +1,11 @@
 # syntax=docker/dockerfile:1
 #
-# Kubernetes Validating Admission Webhook (Go 1.27.4)
+# Kubernetes Validating Admission Webhook
 #
 # Build:
 #   make build-validating-webhook
 #
-ARG GO_VERSION=1.27.4
+ARG GO_VERSION=1.27.5
 
 FROM --platform=$BUILDPLATFORM golang:${GO_VERSION}-alpine AS build
 
@@ -24,7 +24,7 @@ COPY internal/ internal/
 
 RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath -ldflags="-s -w" -o /out/validating-webhook ./cmd/webhook
 
-FROM gcr.io/distroless/static-debian12:nonroot
+FROM gcr.io/distroless/static-debian13:nonroot
 
 ARG LABEL_CREATED
 ARG LABEL_DESCRIPTION
